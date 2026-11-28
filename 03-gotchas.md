@@ -1,30 +1,11 @@
 # 3. Stream gotchas
 
-## Keep says the file is not complete
+## TorrServer search returns nothing
 
-TorrServer's default cache is a 64 MB window. Watching the start of a movie
-does not put the rest of it on disk. The bridge copies only when
-`loaded_size` reaches `torrent_size`. Wait until the torrent is fully loaded,
-or turn **Use disk** on and let it finish, then press Keep again.
-
-## Keep says the cache is gone
-
-The torrent was dropped, or **Remove cache on drop** already deleted the
-pieces. There is no second grab. Add the title again from Seerr if you still
-want it.
-
-## The copy is not a hardlink
-
-TorrServer's on-disk cache is piece files, not the `.mkv`. A hardlink of those
-pieces will not play. Keep writes a new file by reading TorrServer on
-localhost. That read does not open a second swarm connection. It does use
-disk space equal to the file size, so `df` the media filesystem first.
-
-## Cache and library on different disks
-
-The copy still works. It is a real copy, so it takes time and space. The
-download-only guide's hardlink rule is about Sonarr/Radarr imports. It does
-not make TorrServer pieces into a library file.
+Prowlarr has no enabled torrent indexers, or the bridge has not synced yet.
+The sync runs every 60 seconds and prints `torznab indexers: N`. A host of
+`127.0.0.1` inside a TorrServer container is the container itself, so the
+Torznab URL has to be the Compose name `prowlarr`.
 
 ## The stream stalls
 

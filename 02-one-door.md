@@ -10,10 +10,10 @@ Seerr approve
         → Prowlarr search (every enabled indexer)
         → best magnet
         → TorrServer
-    → you watch
-    → Keep, if you want the file, before the cache is dropped
-        → library file
-        → Jellyfin scan
+
+TorrServer search box
+    → the same Prowlarr indexers, as Torznab feeds
+    → you press play in TorrServer
 ```
 
 1337x is one indexer in that search, not the only one. It still needs the
@@ -30,21 +30,18 @@ localhost unless you set `BRIDGE_BIND`.
 export PROWLARR_URL=http://127.0.0.1:9696
 export PROWLARR_API_KEY=<PROWLARR_API_KEY>
 export TORRSERVER_URL=http://127.0.0.1:8090
-export JELLYFIN_URL=http://127.0.0.1:8096
-export JELLYFIN_API_KEY=<JELLYFIN_API_KEY>
-export MEDIA_ROOT=/srv/media          # Compose: /srv/data/media
 export BRIDGE_BIND=127.0.0.1
 export BRIDGE_PORT=8765
 python3 scripts/stream-bridge.py
 ```
 
-On Compose, Prowlarr and TorrServer publish on `${BIND_IP}`. Point the URLs at
-that address if the bridge is not on the same host. `MEDIA_ROOT` is the host
-path Jellyfin already mounts as `/data/media`.
+On Compose, Prowlarr and TorrServer publish on `${BIND_IP}`. The Torznab host
+written into TorrServer is `PROWLARR_URL`, so inside Compose set that to
+`http://prowlarr:9696`.
 
 Leave it running under systemd or `tmux`. State is
 `${STATE_PATH:-/var/lib/stream-bridge/state.json}` and holds the hash, title,
-and type for each request so Keep still knows which file you mean.
+and type for each request so the bridge page can link the stream.
 
 ## Seerr webhook
 
@@ -79,37 +76,24 @@ magnet to Transmission.
 Open a title from the bridge page, or paste the play URL into VLC. Direct-play
 the release. Do not transcode this live stream on an RK3588.
 
-## Keep
+## TorrServer search
 
-`http://<TAILSCALE_IP>:8765/` lists titles the bridge added. **Keep** is
-`POST /keep` for that hash (the button on the page does it).
+Every 60 seconds the bridge reads `GET /api/v1/indexer` and writes one Torznab
+entry per enabled torrent indexer:
 
-Keep is refused unless TorrServer reports the torrent fully loaded
-(`loaded_size` ≥ `torrent_size`). A partial file is not written. The copy is a
-local HTTP read of `http://127.0.0.1:8090/stream/<hash>?index=<id>&play` into:
-
-| Type | Path |
+| Field | Value |
 |---|---|
-| movie | `${MEDIA_ROOT}/movies/<title>/<file>` |
-| tv | `${MEDIA_ROOT}/tv/<title>/<file>` |
+| Host | `{PROWLARR_URL}/{indexer id}` |
+| Key | the Prowlarr API key |
+| CatType | `all` |
 
-The largest video file in the torrent is the one that is copied (`.mkv`,
-`.mp4`, `.avi`, `.m4v`). Then the bridge calls Jellyfin
-`POST /Library/Refresh`.
+`EnableTorznabSearch` is turned on. TorrServer's search box queries every entry
+in that list. A disabled indexer is left out on the next sync. Usenet indexers
+are left out. An empty Prowlarr indexer list means the search box has nothing
+to query until you add one.
 
-Do this **before** you drop the torrent in TorrServer. Dropping it, with
-**Remove cache on drop** on, deletes the pieces. The bridge cannot rebuild
-them, and it will not ask Transmission to fetch the magnet again.
-
-Add the bridge page as a Homepage service. A widget is the wrong tool; you
-need the button:
-
-```yaml
-- Stream:
-    icon: mdi-play-circle-outline
-    href: http://<TAILSCALE_IP>:8765
-    description: Playing now — Keep before the temp file is deleted
-```
+`PROWLARR_URL` must be a host TorrServer can reach. On Compose that is
+`http://prowlarr:9696`, not `127.0.0.1`.
 
 ## Jellyfin version
 

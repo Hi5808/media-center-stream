@@ -8,10 +8,7 @@ finished.
 What it stores is a **piece cache**, not the original `.mkv`. With **Use disk**
 off, that cache is a small RAM window (default 64 MB) and the rest of the file
 is never on disk. With **Use disk** on, pieces land under the save path as
-TorrServer's own cache files. Neither form is a file Jellyfin can scan. Keep,
-in the [next chapter](02-one-door.md), reads the finished title back through
-TorrServer's local stream and writes a real file into the library. Drop the
-torrent before that copy finishes and the temp data is gone.
+TorrServer's own cache files. This path does not copy either form into Jellyfin.
 
 This was written against TorrServer **MatriX.152**. The image below is the
 upstream tag `latest`, which is the tag the project publishes.
@@ -32,10 +29,6 @@ docker compose up -d
 | UI | `http://<TAILSCALE_IP>:8090` |
 | Cache on the host | `${DATA_ROOT}/torrserver` → `/opt/ts` in the container |
 | Published address | `${BIND_IP}` only, same as the other services |
-
-`${DATA_ROOT}/torrserver` and `${DATA_ROOT}/media` must be on **one filesystem**.
-The Keep copy in the next chapter writes into the media tree. Splitting them
-across disks still works, but you pay a full extra write of the file.
 
 Create the directory before the first start, owned by the same `PUID`/`PGID` as
 the rest of the stack:
@@ -61,17 +54,14 @@ In the TorrServer UI: **Settings → Cache**.
 
 | Setting | Value |
 |---|---|
-| Use disk | on |
-| Save path | `/opt/ts/torrents` |
-| Remove cache on drop | on, once you understand Keep below |
+| Use disk | off, unless you want the piece cache to survive a restart |
+| Remove cache on drop | on, if Use disk is on |
 
-**Remove cache on drop** means dropping the torrent deletes the temp pieces.
-That is what you want for titles you only watched. A title you want in Jellyfin
-has to be copied out **before** that drop. TorrServer will not ask you.
+The RAM cache is dropped when you remove the torrent, or 30 seconds after the
+last player disconnects (`TorrentDisconnectTimeout`). **Remove cache on drop**
+only applies to a disk cache.
 
-Playback starts from the first pieces. The whole file is only in the cache
-after TorrServer reports loaded size equal to torrent size. Until then there
-is nothing complete to keep.
+Playback starts from the first pieces. A 64 MB window never holds the whole file.
 
 While a title is playing, this box is in the swarm and it uploads. The
 Transmission `ratio-limit=0` setting from chapter 2 does not apply here.

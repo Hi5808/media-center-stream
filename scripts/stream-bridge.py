@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
-"""Seerr approve → Prowlarr (all indexers) → TorrServer, plus Keep.
+"""Seerr approve → Prowlarr (all indexers) → TorrServer.
 
-Keep copies a fully loaded torrent out through TorrServer's local stream
-into MEDIA_ROOT. TorrServer's cache is pieces, so this is a local file copy,
-not a hardlink and not a second swarm download. Refuses incomplete torrents.
+Also pushes every enabled Prowlarr torrent indexer into TorrServer's Torznab
+search, so the TorrServer search box queries the same set.
 
 Env:
   PROWLARR_URL, PROWLARR_API_KEY
   TORRSERVER_URL          default http://127.0.0.1:8090
-  JELLYFIN_URL, JELLYFIN_API_KEY
-  MEDIA_ROOT              default /srv/media
   BRIDGE_BIND             default 127.0.0.1
   BRIDGE_PORT             default 8765
   BRIDGE_TOKEN            optional; require Authorization: Bearer <token>
   STATE_PATH              default /var/lib/stream-bridge/state.json
+  TORZNAB_SYNC_SECONDS    default 60
 """
 
 import json
@@ -29,12 +27,9 @@ from pathlib import Path
 PROWLARR_URL = os.environ.get("PROWLARR_URL", "http://127.0.0.1:9696").rstrip("/")
 PROWLARR_API_KEY = os.environ.get("PROWLARR_API_KEY", "<PROWLARR_API_KEY>")
 TORRSERVER_URL = os.environ.get("TORRSERVER_URL", "http://127.0.0.1:8090").rstrip("/")
-JELLYFIN_URL = os.environ.get("JELLYFIN_URL", "http://127.0.0.1:8096").rstrip("/")
-JELLYFIN_API_KEY = os.environ.get("JELLYFIN_API_KEY", "<JELLYFIN_API_KEY>")
-MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", "/srv/media"))
 BRIDGE_TOKEN = os.environ.get("BRIDGE_TOKEN", "")
 STATE_PATH = Path(os.environ.get("STATE_PATH", "/var/lib/stream-bridge/state.json"))
-VIDEO_EXT = {".mkv", ".mp4", ".avi", ".m4v"}
+TORZNAB_SYNC_SECONDS = int(os.environ.get("TORZNAB_SYNC_SECONDS", "60"))
 APPROVED = {"MEDIA_APPROVED", "MEDIA_AUTO_APPROVED"}
 
 _lock = threading.Lock()
@@ -135,80 +130,63 @@ def add_torrent(link, title):
     return str(digest)
 
 
-def torrent_status(digest):
-    result = torr_call("get", hash=digest)
-    if isinstance(result, list):
-        result = result[0] if result else {}
-    return result or {}
-
-
-def video_file(status):
-    files = field(status, "file_stats", "fileStats", default=[]) or []
-    best = None
-    for item in files:
-        path = str(field(item, "path", "Path", default=""))
-        ext = Path(path).suffix.lower()
-        if ext not in VIDEO_EXT:
-            continue
-        length = int(field(item, "length", "Length", default=0) or 0)
-        index = field(item, "id", "Id")
-        if best is None or length > best[0]:
-            best = (length, index, Path(path).name)
-    if best is None:
-        raise RuntimeError("no video file in the torrent")
-    return best[1], best[2]
-
-
-def is_complete(status):
-    total = int(field(status, "torrent_size", "torrentSize", default=0) or 0)
-    loaded = int(field(status, "loaded_size", "loadedSize", "download_size", default=0) or 0)
-    return total > 0 and loaded >= total
-
-
 def safe_name(name):
     cleaned = re.sub(r"[^\w.\- ()\[\]]+", "_", name).strip(" .")
     return cleaned or "video"
 
 
-def keep(digest):
-    with _lock:
-        state = load_state()
-        item = state.get(digest)
-    if not item:
-        raise RuntimeError("unknown hash")
-    if item.get("kept"):
-        return item["library_path"]
-    status = torrent_status(digest)
-    if not is_complete(status):
-        raise RuntimeError("torrent is not complete; cache would not hold the whole file")
-    index, filename = video_file(status)
-    folder = "tv" if item.get("type") == "tv" else "movies"
-    dest_dir = MEDIA_ROOT / folder / safe_name(item.get("title") or digest)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / safe_name(filename)
-    url = f"{TORRSERVER_URL}/stream/{digest}?index={index}&play"
-    req = urllib.request.Request(url)
-    with urllib.request.urlopen(req, timeout=None) as src, dest.open("wb") as out:
-        while True:
-            chunk = src.read(1024 * 1024)
-            if not chunk:
-                break
-            out.write(chunk)
-    try:
-        _request(
-            f"{JELLYFIN_URL}/Library/Refresh",
-            method="POST",
-            headers={"Authorization": f'MediaBrowser Token="{JELLYFIN_API_KEY}"'},
+def sync_torznab():
+    """Point TorrServer search at every enabled Prowlarr torrent indexer."""
+    rows = _request(
+        f"{PROWLARR_URL}/api/v1/indexer",
+        headers={"X-Api-Key": PROWLARR_API_KEY},
+    )
+    if not isinstance(rows, list):
+        raise RuntimeError("Prowlarr indexer list was not a list")
+    urls = []
+    for row in rows:
+        if row.get("enable") is False:
+            continue
+        protocol = str(row.get("protocol") or "torrent").lower()
+        if protocol not in {"torrent", "unknown"}:
+            continue
+        indexer_id = row.get("id")
+        if indexer_id is None:
+            continue
+        urls.append(
+            {
+                "Host": f"{PROWLARR_URL}/{indexer_id}",
+                "Key": PROWLARR_API_KEY,
+                "Name": row.get("name") or str(indexer_id),
+                "Categories": "",
+                "CatType": "all",
+            }
         )
-    except urllib.error.URLError as exc:
-        item["refresh_error"] = str(exc)
-    item["kept"] = True
-    item["library_path"] = str(dest)
-    with _lock:
-        state = load_state()
-        state[digest] = item
-        save_state(state)
-    return str(dest)
+    current = _request(
+        f"{TORRSERVER_URL}/settings",
+        method="POST",
+        body={"action": "get"},
+    )
+    if not isinstance(current, dict):
+        raise RuntimeError("TorrServer settings were not an object")
+    current["EnableTorznabSearch"] = True
+    current["TorznabUrls"] = urls
+    _request(
+        f"{TORRSERVER_URL}/settings",
+        method="POST",
+        body={"action": "set", "sets": current},
+    )
+    print(f"[stream-bridge] torznab indexers: {len(urls)}")
+    return len(urls)
+
+
+def torznab_loop():
+    while True:
+        try:
+            sync_torznab()
+        except Exception as exc:
+            print(f"[stream-bridge] torznab sync failed: {exc}")
+        threading.Event().wait(TORZNAB_SYNC_SECONDS)
 
 
 def handle_hook(payload):
@@ -227,7 +205,6 @@ def handle_hook(payload):
         "seeders": seeders,
         "release": release,
         "play": f"{TORRSERVER_URL}/stream/{digest}?index=1&play",
-        "kept": False,
     }
     with _lock:
         state = load_state()
@@ -271,21 +248,17 @@ class Handler(BaseHTTPRequestHandler):
         for digest, item in state.items():
             title = safe_name(str(item.get("title") or digest))
             play = item.get("play") or ""
-            kept = "kept" if item.get("kept") else "temp"
             rows.append(
                 "<tr>"
-                f"<td>{title}</td><td>{kept}</td>"
+                f"<td>{title}</td>"
                 f"<td><a href=\"{play}\">play</a></td>"
-                "<td><form method=\"post\" action=\"/keep\">"
-                f"<input type=\"hidden\" name=\"hash\" value=\"{digest}\"/>"
-                "<button type=\"submit\">Keep</button></form></td>"
                 "</tr>"
             )
         html = (
             "<!doctype html><meta charset=utf-8><title>stream</title>"
-            "<h1>Stream</h1><p>Keep copies the finished temp file into the library. "
-            "It fails once TorrServer has dropped the cache.</p>"
-            "<table><tr><th>Title</th><th></th><th></th><th></th></tr>"
+            "<h1>Stream</h1><p>Titles Seerr sent to TorrServer. "
+            "Search inside TorrServer uses every enabled Prowlarr indexer.</p>"
+            "<table><tr><th>Title</th><th></th></tr>"
             + "".join(rows)
             + "</table>"
         )
@@ -303,23 +276,6 @@ class Handler(BaseHTTPRequestHandler):
                 payload = json.loads(raw.decode() or "{}")
                 self._send(200, handle_hook(payload))
                 return
-            if path == "/keep":
-                ctype = self.headers.get("Content-Type", "")
-                if "json" in ctype:
-                    digest = str(json.loads(raw.decode() or "{}").get("hash") or "")
-                else:
-                    form = urllib.parse.parse_qs(raw.decode())
-                    digest = (form.get("hash") or [""])[0]
-                if not digest:
-                    raise RuntimeError("hash required")
-                path_out = keep(digest)
-                if "json" in ctype:
-                    self._send(200, {"kept": path_out})
-                else:
-                    self.send_response(303)
-                    self.send_header("Location", "/")
-                    self.end_headers()
-                return
         except Exception as exc:  # surface the failure on the page, not a stack
             self._send(400, {"error": str(exc)})
             return
@@ -334,6 +290,7 @@ def main():
     port = int(os.environ.get("BRIDGE_PORT", "8765"))
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     httpd = ThreadingHTTPServer((host, port), Handler)
+    threading.Thread(target=torznab_loop, daemon=True).start()
     print(f"stream-bridge listening on http://{host}:{port}")
     httpd.serve_forever()
 

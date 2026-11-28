@@ -1,9 +1,8 @@
 # Stream
 
-One door. You search in **Seerr**. The request always streams. The file TorrServer
-holds is temporary. If you want to keep it, do that before the temp file is deleted.
-Keeping copies the finished file out of that cache onto the library disk. It does
-not start a second download, and Transmission is not in this path.
+One door. You search in **Seerr** or in **TorrServer**. Both use every enabled
+Prowlarr indexer. Playback is a temporary stream. Nothing is copied into the
+Jellyfin library from this path.
 
 The download-only chapters (Transmission → Sonarr/Radarr → Jellyfin) stay as they
 are. This subcategory does not replace them.
@@ -21,10 +20,11 @@ are. This subcategory does not replace them.
        │  play now
        ▼
   browser / VLC / Kodi
-       │
-       │  Keep, only while the cache is still complete
+
+  TorrServer search box
+       │  every enabled Prowlarr indexer, refreshed by the bridge
        ▼
-  /srv/media/{movies,tv}  →  Jellyfin :8096
+  same temporary stream
 ```
 
 > **Downloading copyrighted material may be illegal where you live.** Same rule as
@@ -34,7 +34,7 @@ are. This subcategory does not replace them.
 ## Chapters
 
 1. [TorrServer](01-torrserver.md) — magnet in, HTTP stream out, temp cache.
-2. [One door](02-one-door.md) — Seerr → Prowlarr → TorrServer, and Keep.
+2. [One door](02-one-door.md) — Seerr and the TorrServer search box.
 3. [Gotchas](03-gotchas.md)
 
 FlareSolverr for 1337x is already in [chapter 5](https://github.com/Hi5808/media-center-guide/blob/master/docs/05-prowlarr.md). This path
