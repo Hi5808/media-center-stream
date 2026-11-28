@@ -18,13 +18,12 @@ upstream tag `latest`, which is the tag the project publishes.
 
 ## Docker Compose
 
-The service is on the `extras` profile in
-[`docker-compose/compose.yaml`](compose.yaml), next to
-FlareSolverr and Seerr.
+This repo's [`compose.yaml`](compose.yaml) runs TorrServer on its own.
+Seerr, Prowlarr, and FlareSolverr stay in
+[media-center-guide](https://github.com/Hi5808/media-center-guide).
 
 ```bash
-cd docker-compose
-docker compose --profile extras up -d torrserver
+docker compose up -d
 ```
 
 | | |
