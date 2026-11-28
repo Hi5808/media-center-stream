@@ -243,7 +243,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Authorization") == f"Bearer {BRIDGE_TOKEN}"
 
     def _send(self, code, body, content_type="application/json"):
-        raw = body if isinstance(body, bytes) else body.encode()
+        if isinstance(body, bytes):
+            raw = body
+        elif isinstance(body, str):
+            raw = body.encode()
+        else:
+            raw = json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(raw)))
