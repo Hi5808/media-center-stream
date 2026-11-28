@@ -27,6 +27,8 @@ are. This subcategory does not replace them.
   same temporary stream
 ```
 
+Apple's video engine (every browser on iOS, plus Safari on a Mac) decodes HEVC on the device. Other browsers make this machine transcode to H.264. [Players](03-gotchas.md#players) has the hardware split. VLC and Kodi always decode on the device that is playing.
+
 > **Downloading copyrighted material may be illegal where you live.** Same rule as
 > the rest of this repo: your own rips, public-domain works, Linux ISOs. You are
 > responsible for how you use it.

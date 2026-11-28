@@ -169,6 +169,12 @@ def sync_torznab():
     )
     if not isinstance(current, dict):
         raise RuntimeError("TorrServer settings were not an object")
+    same = (
+        current.get("EnableTorznabSearch") is True
+        and current.get("TorznabUrls") == urls
+    )
+    if same:
+        return
     current["EnableTorznabSearch"] = True
     current["TorznabUrls"] = urls
     _request(

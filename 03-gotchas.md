@@ -30,8 +30,19 @@ delayed by it except that Prowlarr waits for the set.
 
 | Player | How |
 |---|---|
-| Browser | Open the play URL from the bridge page |
-| VLC | Media → Open Network Stream → that URL |
+| Browser | Play inside TorrServer. The engine decides who decodes. |
+| VLC | Media → Open Network Stream → the raw stream URL |
 | Kodi | The same URL as a file |
 
-The bridge page is `http://<TAILSCALE_IP>:8765/`.
+VLC and Kodi decode on the device that is playing. The server only sends pieces. A TV or board that can direct-play HEVC spends no server CPU on video.
+
+The in-page player is different, and this is the hardware split:
+
+| Browser | Engine | Who decodes |
+|---|---|---|
+| Every browser on iOS, and Safari on a Mac | Apple's video element. It plays HLS itself and it plays HEVC. | The phone or the Mac |
+| Chrome, Edge, Firefox, and the rest, on a PC or Android | A script player. It cannot play the playlist by itself, and it cannot carry HEVC. | The server turns the video into H.264 Baseline and the audio into AAC, then the browser decodes that |
+
+Chrome on an iPhone is the Apple row. iOS does not run Chrome's engine. Chrome on Android or a PC is the script-player row, even when that device's chip supports HEVC.
+
+One viewer in the second row is a live transcode on the TorrServer machine. Several of those viewers stack. Size that machine for those sessions. An Orange Pi or Rock 5 playing the file itself, through VLC or Kodi, does not add that load.
